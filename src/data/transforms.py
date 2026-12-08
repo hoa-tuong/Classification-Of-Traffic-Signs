@@ -1,26 +1,28 @@
 from torchvision import transforms
 
 
-def get_train_transforms(img_size: tuple[int, int] = (64, 64)):
-    """Tap hop cac phep bien doi tang cuong du lieu (Data Augmentation) voi nen xam trung tinh 128."""
+def get_train_transforms(img_size: tuple[int, int] = (128, 128)):
+    """
+    Tập hợp các phép biến đổi tăng cường dữ liệu (Data Augmentation) bảo toàn nền tự nhiên,
+    tránh tạo viền xám nhân tạo ở góc ảnh.
+    """
     return transforms.Compose([
         transforms.Resize(img_size),
-        transforms.RandomRotation(degrees=20, fill=128),
-        transforms.RandomAffine(degrees=0, translate=(0.08, 0.08), scale=(0.92, 1.08), fill=128),
-        transforms.ColorJitter(brightness=0.25, contrast=0.25, saturation=0.25),
+        transforms.RandomApply([
+            transforms.RandomResizedCrop(img_size, scale=(0.82, 1.0), ratio=(0.90, 1.10))
+        ], p=0.6),
+        transforms.ColorJitter(brightness=0.22, contrast=0.22, saturation=0.22, hue=0.03),
         transforms.ToTensor(),
         transforms.Normalize(mean=[0.485, 0.456, 0.406],
                              std=[0.229, 0.224, 0.225])
     ])
 
 
-def get_val_transforms(img_size: tuple[int, int] = (64, 64)):
-    """Phep chuan hoa danh cho tap validation va test (khong xoay/bien dang)."""
+def get_val_transforms(img_size: tuple[int, int] = (128, 128)):
+    """Phép chuẩn hóa dành cho tập validation và test (không xoay/biến dạng)."""
     return transforms.Compose([
         transforms.Resize(img_size),
         transforms.ToTensor(),
         transforms.Normalize(mean=[0.485, 0.456, 0.406],
                              std=[0.229, 0.224, 0.225])
     ])
-
-

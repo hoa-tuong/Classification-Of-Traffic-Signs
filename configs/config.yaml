@@ -17,15 +17,15 @@ data:
   num_workers: 0     # 0 an toàn nhất trên Windows
 
 model:
-  name: "mobilenet_v3" # 'custom_cnn' hoặc 'mobilenet_v3'
-  num_classes: 250   # 268 lớp toàn diện (biển quy chuẩn + thực tế + OOD Non-sign)
+  name: "mobilenet_v3" # 'custom_cnn', 'mobilenet_v3' hoặc 'resnet18'
+  num_classes: 250     # 250 lớp biển báo quy chuẩn QCVN 41:2019/BGTVT
   dropout_rate: 0.3
 
 training:
   epochs: 8
   learning_rate: 0.001
   weight_decay: 0.0001
-  scheduler: "step"
+  scheduler: "cosine"  # 'cosine' (CosineAnnealingLR) hoặc 'step' (StepLR)
   step_size: 4
   gamma: 0.5
   early_stopping_patience: 3

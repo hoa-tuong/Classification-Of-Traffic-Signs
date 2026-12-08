@@ -1,7 +1,6 @@
 from pathlib import Path
 from PIL import Image
 import pandas as pd
-import torch
 from torch.utils.data import Dataset
 
 

@@ -11,7 +11,7 @@ sys.stdout.reconfigure(encoding='utf-8')
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 PROCESSED_DIR = DATA_DIR / "processed"
-DETECTION_ROOT = Path(r"D:\Code\Traffic-sign-detection-VietNam\traffic-sign-detection-vietnam\dataset")
+DETECTION_ROOT = DATA_DIR / "raw" / "traffic-sign-detection-vietnam" / "dataset"
 
 # Map 82 detection classes to the 250 official QCVN classes
 MAP_82_TO_250 = {

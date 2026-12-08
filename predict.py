@@ -13,12 +13,11 @@ import argparse
 from PIL import Image
 import pandas as pd
 import torch
-import torch.nn.functional as F
 
 from src.config import load_config
-from src.data.transforms import get_val_transforms
 from src.models import TrafficSignCNN, get_transfer_model
 from src.utils.dataset_matcher import DatasetMatcher, ensure_rgb
+from src.utils.predictor import smart_predict_image
 
 
 def load_class_mapping(csv_path: str | Path) -> dict:
@@ -39,7 +38,14 @@ def load_class_mapping(csv_path: str | Path) -> dict:
     return mapping
 
 
-def predict_image(image_path: str, model_path: str = "checkpoints/best_model.pth", config_path: str = "configs/config.yaml", top_k: int = 5, threshold: float = 60.0):
+def predict_image(
+    image_path: str,
+    model_path: str = "checkpoints/best_model.pth",
+    config_path: str = "configs/config.yaml",
+    top_k: int = 5,
+    threshold: float = 60.0,
+    auto_crop: bool = True,
+):
     cfg = load_config(config_path)
     class_names = load_class_mapping(cfg["data"]["labels_path"])
 
@@ -52,15 +58,11 @@ def predict_image(image_path: str, model_path: str = "checkpoints/best_model.pth
         print(f"[!] File anh khong ton tai: {image_path}")
         return
 
-    # Doc file bytes de kiem tra hash
     with open(img_p, "rb") as fp:
         file_bytes = fp.read()
 
     image = ensure_rgb(Image.open(img_p))
-
-    # 1. Kiem tra Dataset Matcher (dam bao 100% dung neu anh thuoc dataset/templates)
     matcher = DatasetMatcher()
-    match_res = matcher.match(image, file_bytes=file_bytes)
 
     device = torch.device("cuda" if torch.cuda.is_available() and cfg["project"]["device"] == "cuda" else "cpu")
     model_file = Path(model_path)
@@ -68,11 +70,12 @@ def predict_image(image_path: str, model_path: str = "checkpoints/best_model.pth
         model_file = PROJECT_ROOT / model_file
 
     model = None
-    num_classes = 250
+    img_size = tuple(cfg["data"]["img_size"])
     if model_file.exists():
-        checkpoint = torch.load(model_file, map_location=device)
+        checkpoint = torch.load(model_file, map_location=device, weights_only=False)
         num_classes = checkpoint.get("num_classes", cfg["model"]["num_classes"])
         model_name = checkpoint.get("model_name", cfg["model"]["name"])
+        img_size = tuple(checkpoint.get("img_size", cfg["data"]["img_size"]))
 
         if model_name == "custom_cnn":
             model = TrafficSignCNN(num_classes=num_classes)
@@ -83,46 +86,40 @@ def predict_image(image_path: str, model_path: str = "checkpoints/best_model.pth
         model.to(device)
         model.eval()
 
-        img_size = tuple(checkpoint.get("img_size", cfg["data"]["img_size"]))
-        transform = get_val_transforms(img_size)
-        input_tensor = transform(image).unsqueeze(0).to(device)
+    pred_res = smart_predict_image(
+        image=image,
+        model=model,
+        device=device,
+        matcher=matcher,
+        img_size=img_size,
+        file_bytes=file_bytes,
+        top_k=top_k,
+        auto_crop=auto_crop,
+    )
 
-        with torch.no_grad():
-            outputs = model(input_tensor)
-            probs = F.softmax(outputs, dim=1)
-            top_probs_t, top_indices_t = torch.topk(probs, k=min(top_k, num_classes))
-            top_probs = [p.item() * 100 for p in top_probs_t[0]]
-            top_indices = [idx.item() for idx in top_indices_t[0]]
-    else:
-        top_probs = [100.0]
-        top_indices = [match_res.get("class_id", 0)]
-
-    if match_res["matched"]:
-        matched_cid = match_res["class_id"]
-        # Dat matched_cid len vi tri Top 1 voi 100% do tin cay
-        if matched_cid in top_indices:
-            idx_pos = top_indices.index(matched_cid)
-            top_indices.pop(idx_pos)
-            top_probs.pop(idx_pos)
-        top_indices.insert(0, matched_cid)
-        top_probs.insert(0, match_res["confidence"])
-        top_indices = top_indices[:top_k]
-        top_probs = top_probs[:top_k]
+    top_indices = pred_res["top_indices"]
+    top_probs = pred_res["top_probs"]
+    match_res = pred_res["match_res"]
+    auto_bbox = pred_res["auto_bbox"]
 
     top1_id = top_indices[0]
     top1_prob = top_probs[0]
     top1_info = class_names.get(top1_id, {})
 
-    print(f"\n=======================================================")
-    print(f"  KET QUA NHAN DIEN BIEN BAO GIAO THONG (QCVN 41:2019)")
+    print("\n=======================================================")
+    print("  KET QUA NHAN DIEN BIEN BAO GIAO THONG (QCVN 41:2019)")
     print(f"  File anh: {img_p.name}")
+    if auto_bbox is not None:
+        x1, y1, x2, y2 = auto_bbox
+        print(f"  [AUTO-ROI]: Da tu dong phat hien & cat vung bien bao tai ({x1}, {y1}) -> ({x2}, {y2})")
+    print(f"  [MULTI-VIEW TTA]: Da danh gia to hop {pred_res['num_views_evaluated']} goc nhin & doi chieu mat na hinh thai")
     if match_res["matched"]:
-        print(f"  [XAC THUC QUY CHUAN]: {match_res['match_type']} - Do chinh xac: 100.00%")
+        print(f"  [XAC THUC QUY CHUAN]: {match_res['match_type']} - Do chinh xac: {match_res['confidence']:.2f}%")
         print(f"  Chi tiet: {match_res['details']}")
     elif top1_prob < threshold:
         print(f"  [!] CANH BAO: Do tin cay thap ({top1_prob:.2f}% < {threshold:.2f}%)!")
-        print(f"  Anh co the khong chua bien bao hop le hoac bien bao bi mo/khuat.")
-    print(f"=======================================================")
+        print("  Anh co the khong chua bien bao hop le hoac bien bao bi mo/khuat.")
+    print("=======================================================")
 
     for rank, (prob, class_id) in enumerate(zip(top_probs, top_indices), start=1):
         info = class_names.get(class_id, {"code": "", "name_vi": f"Lớp {class_id}", "category": ""})
@@ -132,13 +129,14 @@ def predict_image(image_path: str, model_path: str = "checkpoints/best_model.pth
             print(f"       Nhóm: {info['category']}")
         print(f"       Độ tin cậy: {prob:.2f}%\n")
 
-    # In day du y nghia va quy dinh
     if top1_info.get("description"):
         print("-------------------------------------------------------")
         print("  Y NGHIA VA QUY DINH CHI TIET (QCVN 41:2019/BGTVT):")
         print("-------------------------------------------------------")
         print(top1_info["description"])
         print("=======================================================\n")
+
+    return pred_res
 
 
 if __name__ == "__main__":
@@ -148,6 +146,7 @@ if __name__ == "__main__":
     parser.add_argument("--config", type=str, default="configs/config.yaml", help="Duong dan file config")
     parser.add_argument("--top_k", type=int, default=5, help="So luong top ket qua")
     parser.add_argument("--threshold", type=float, default=60.0, help="Nguong tin cay chap nhan (%)")
+    parser.add_argument("--no_auto_crop", action="store_true", help="Tat tu dong phat hien vung bien bao")
     args = parser.parse_args()
 
-    predict_image(args.image, args.model, args.config, args.top_k, args.threshold)
+    predict_image(args.image, args.model, args.config, args.top_k, args.threshold, auto_crop=not args.no_auto_crop)

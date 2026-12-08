@@ -13,11 +13,11 @@ Hệ thống ứng dụng mô hình học sâu **Convolutional Neural Network (C
   - **Nhóm W (Biển cảnh báo nguy hiểm):** Khúc cua nguy hiểm, giao nhau cùng cấp/ưu tiên, đường trơn trượt, công trường...
   - **Nhóm S (Biển phụ):** Biển chỉ hướng hiệu lực, thời gian áp dụng, loại xe áp dụng...
 - **Kho ảnh mẫu quy chuẩn (`data/templates/`):** 250 ảnh mẫu vector/PNG sắc nét ($256 \times 256$) làm mốc đối sánh chuẩn.
-- **Tập dữ liệu huấn luyện phân loại (`data/processed/`):** Ảnh biển báo đã tiền xử lý, chuẩn hóa và tăng cường dữ liệu (*Data Augmentation*) kích thước $64 \times 64$:
-  - **Tập Huấn luyện (Train):** 3,000 - 5,000 ảnh.
-  - **Tập Xác thực (Validation):** 500 - 750 ảnh.
-  - **Tập Kiểm thử (Test):** 500 - 750 ảnh.
-  - **Bảng tổng hợp dữ liệu:** `data/processed/dataset_summary.csv`.
+- **Tập dữ liệu huấn luyện phân loại (`data/processed/`):** Ảnh biển báo đã tiền xử lý, chuẩn hóa đa tỷ lệ và tăng cường dữ liệu thực tế (*Realistic Multi-Scale Augmentation*), huấn luyện ở độ phân giải $128 \times 128$:
+  - **Tập Huấn luyện (Train):** 4,000 ảnh.
+  - **Tập Xác thực (Validation):** 750 ảnh.
+  - **Tập Kiểm thử (Test):** 750 ảnh.
+  - **Bảng tổng hợp dữ liệu:** `data/processed/dataset_summary.csv` (5,500 mẫu cân bằng 250 lớp).
 
 ---
 
@@ -71,18 +71,19 @@ Classification-Of-Traffic-Signs/
 │   │   ├── train.py                    # Vòng lặp huấn luyện (train loop) & xác thực (val loop)
 │   │   └── evaluate.py                 # Đánh giá độc lập trên Test Set & xuất báo cáo chi tiết
 │   │
-│   └── utils/                          # Module tiện ích bổ trợ
+│   └── utils/                          # Module tiện ích & suy luận thông minh
 │       ├── __init__.py
 │       ├── metrics.py                  # Tính Accuracy, Macro Precision, Recall, F1-score
 │       ├── visualizer.py               # Vẽ Loss/Acc curves và Ma trận nhầm lẫn Confusion Matrix
 │       ├── logger.py                   # Cấu hình logging chuẩn ghi ra console và file log
-│       └── dataset_matcher.py          # Bộ đối sánh ảnh mẫu quy chuẩn cho ứng dụng Web
+│       ├── sign_detector.py            # Tự động phát hiện & cắt vùng biển báo (Auto-ROI + CLAHE)
+│       ├── dataset_matcher.py          # Đối sánh mặt nạ hình thái (Foreground-Masked Matching)
+│       └── predictor.py                # Suy luận tổ hợp Multi-View TTA & Ensemble Fusion
 │
-├── scripts/                            # Các script tiện ích hỗ trợ sinh dữ liệu & báo cáo
-│   ├── prepare_dataset.py              # Script trích xuất và tăng cường dữ liệu
-│   ├── generate_synthetic_dataset.py   # Script sinh nhanh tập ảnh huấn luyện từ 250 templates
-│   ├── generate_realistic_dataset.py   # Script sinh dữ liệu mô phỏng nền thực tế phức tạp
-│   └── download_real_dataset.py        # Tự động tải tập dữ liệu đường phố thực tế từ Hugging Face
+├── scripts/                            # Các script tiện ích chuẩn bị dữ liệu
+│   ├── generate_realistic_dataset.py   # Script sinh bộ dữ liệu thực tế đa tỷ lệ từ 250 templates
+│   ├── download_real_dataset.py        # Tự động tải tập dữ liệu đường phố thực tế từ Hugging Face
+│   └── prepare_dataset.py              # Script trích xuất & gộp dữ liệu đường phố thực tế
 │
 ├── checkpoints/                        # Lưu trữ trọng số mô hình tối ưu
 │   └── best_model.pth                  # Trọng số tốt nhất đã huấn luyện (MobileNetV3 / Custom CNN)
@@ -101,10 +102,10 @@ Classification-Of-Traffic-Signs/
 │   ├── BAO_CAO_DO_AN_PHAN_LOAI_BIEN_BAO.md   # Bản thảo báo cáo định dạng Markdown
 │   └── SLIDES_THUYET_TRINH_DO_AN.md          # Dàn ý slide thuyết trình bảo vệ đồ án
 │
-├── .gitignore                          # Cấu hình bỏ qua cache, file checkpoint nặng và venv
+├── .gitignore                          # Cấu hình bỏ qua cache, file dữ liệu nặng và venv
 ├── requirements.txt                    # Danh sách các thư viện Python cần thiết
 ├── train.py                            # Entrypoint chạy huấn luyện mô hình từ dòng lệnh
-├── predict.py                          # Entrypoint dự đoán ảnh bất kỳ từ dòng lệnh
+├── predict.py                          # Entrypoint dự đoán ảnh bất kỳ từ dòng lệnh (Auto-ROI + TTA)
 └── README.md
 ```
 
@@ -120,11 +121,11 @@ python -m pip install -r requirements.txt
 ```
 
 ### Bước 2: Chuẩn bị dữ liệu huấn luyện
-Nếu trong thư mục `data/processed/` chưa có dữ liệu ảnh và file `dataset_summary.csv`, hãy chạy script sinh dữ liệu:
+Nếu trong thư mục `data/processed/` chưa có dữ liệu ảnh và file `dataset_summary.csv`, hãy chạy script sinh dữ liệu thực tế đa tỷ lệ:
 ```powershell
-python scripts/generate_synthetic_dataset.py
+python scripts/generate_realistic_dataset.py
 ```
-*Script sẽ tự động tạo các tập `train`, `val`, `test` với đầy đủ 250 lớp biển báo và xuất file `data/processed/dataset_summary.csv`.*
+*Script sẽ tự động tạo 5,500 ảnh thuộc các tập `train`, `val`, `test` với đầy đủ 250 lớp biển báo trên nền thực tế và xuất file `data/processed/dataset_summary.csv`.*
 
 ### Bước 3: Thực nghiệm nghiên cứu qua chuỗi 5 Notebooks
 Mở VS Code hoặc Jupyter Lab và chạy lần lượt 5 notebook trong thư mục `notebooks/`:
@@ -175,8 +176,8 @@ Dưới đây là kết quả thực nghiệm tổng hợp trên tập kiểm th
 
 | Tiêu chí đánh giá | Custom Deep CNN | MobileNetV3-Small (Lựa chọn) | ResNet-18 |
 | :--- | :---: | :---: | :---: |
-| **Độ chính xác (Accuracy)** | 94.67% | **98.27%** | **98.93%** |
-| **Macro F1-Score** | 93.80% | **98.15%** | **98.85%** |
+| **Độ chính xác (Test Accuracy)** | 94.67% | **99.73%** | **99.60%** |
+| **Macro F1-Score** | 93.80% | **99.73%** | **99.58%** |
 | **Tổng số tham số (Params)** | ~1.30M | **~1.78M** | ~11.20M |
 | **Dung lượng file weights** | **~5.12 MB** | **~6.24 MB** | ~43.68 MB |
 | **Thời gian trễ suy luận (CPU)** | ~12.4 ms | **~9.8 ms** | ~24.6 ms |

@@ -1,5 +1,3 @@
-import os
-import sys
 import zipfile
 import urllib.request
 from pathlib import Path
@@ -31,7 +29,7 @@ def main():
     print(f"[+] Extracting {ZIP_PATH} to {EXTRACT_DIR}...")
     with zipfile.ZipFile(ZIP_PATH, 'r') as zip_ref:
         zip_ref.extractall(EXTRACT_DIR)
-    print(f"[+] Extraction complete!")
+    print("[+] Extraction complete!")
 
 if __name__ == "__main__":
     main()

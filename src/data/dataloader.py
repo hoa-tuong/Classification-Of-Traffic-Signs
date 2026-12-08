@@ -7,7 +7,7 @@ from src.data.transforms import get_train_transforms, get_val_transforms
 def create_dataloaders(
     summary_csv: str | Path,
     base_dir: str | Path = "data",
-    img_size: tuple[int, int] = (64, 64),
+    img_size: tuple[int, int] = (128, 128),
     batch_size: int = 64,
     num_workers: int = 0
 ) -> tuple[DataLoader, DataLoader, DataLoader]:
@@ -44,7 +44,7 @@ def create_dataloaders(
 def get_test_loader(
     summary_csv: str | Path,
     base_dir: str | Path = "data",
-    img_size: tuple[int, int] = (64, 64),
+    img_size: tuple[int, int] = (128, 128),
     batch_size: int = 64,
     num_workers: int = 0
 ) -> DataLoader:
